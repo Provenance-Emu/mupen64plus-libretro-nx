@@ -20,6 +20,7 @@
  * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 
 #include "ai_controller.h"
+#include "ai_dma_range.h"
 
 #include <string.h>
 
@@ -162,6 +163,21 @@ void poweron_ai(struct ai_controller* ai)
     ai->delayed_carry = 0;
 }
 
+/* Preserve FIFO timing and interrupts even if a pending transfer cannot be
+ * delivered. The backend swaps stereo frames in place, so validate the entire
+ * interval before forming a pointer into RDRAM. */
+static void push_dma_samples(struct ai_controller* ai, uint32_t remaining)
+{
+    struct rdram* ram = ai->ri->rdram;
+    size_t offset;
+    if (ram->dram != NULL && ai_dma_range(ai->fifo[0].address, ai->fifo[0].length,
+            ai->last_read, remaining, ram->dram_size, &offset))
+    {
+        ai->iaout->push_samples(ai->aout, (unsigned char*)ram->dram + offset,
+                ai->last_read - remaining);
+    }
+}
+
 void read_ai_regs(void* opaque, uint32_t address, uint32_t* value)
 {
     struct ai_controller* ai = (struct ai_controller*)opaque;
@@ -172,9 +188,7 @@ void read_ai_regs(void* opaque, uint32_t address, uint32_t* value)
         *value = get_remaining_dma_length(ai);
         if (*value < ai->last_read)
         {
-            unsigned int diff = ai->fifo[0].length - ai->last_read;
-            unsigned char *p = (unsigned char*)&ai->ri->rdram->dram[ai->fifo[0].address/4];
-            ai->iaout->push_samples(ai->aout, p + diff, ai->last_read - *value);
+            push_dma_samples(ai, *value);
             ai->last_read = *value;
         }
     }
@@ -223,9 +237,7 @@ void ai_end_of_dma_event(void* opaque)
 
     if (ai->last_read != 0)
     {
-        unsigned int diff = ai->fifo[0].length - ai->last_read;
-        unsigned char *p = (unsigned char*)&ai->ri->rdram->dram[ai->fifo[0].address/4];
-        ai->iaout->push_samples(ai->aout, p + diff, ai->last_read);
+        push_dma_samples(ai, 0);
         ai->last_read = 0;
     }
 
