@@ -47,9 +47,10 @@ static void do_sp_dma(struct rsp_core* sp, const struct sp_dma* dma)
     unsigned int skip = ((l >> 20) & 0xfff);
 
     unsigned int memaddr = dma->memaddr & 0xff8;
+    const unsigned int bank = dma->memaddr & 0x1000;
     unsigned int dramaddr = dma->dramaddr & 0xfffff8;
 
-    unsigned char *spmem = (unsigned char*)sp->mem + (dma->memaddr & 0x1000);
+    unsigned char *spmem = (unsigned char*)sp->mem + bank;
     unsigned char *dram = (unsigned char*)sp->ri->rdram->dram;
 
     if (dma->dir == SP_DMA_READ)
@@ -65,7 +66,7 @@ static void do_sp_dma(struct rsp_core* sp, const struct sp_dma* dma)
             dramaddr+=skip;
         }
 
-        sp->regs[SP_MEM_ADDR_REG] = memaddr & 0xfff;
+        sp->regs[SP_MEM_ADDR_REG] = bank | (memaddr & 0xfff);
         sp->regs[SP_DRAM_ADDR_REG] = dramaddr & 0xffffff;
         sp->regs[SP_RD_LEN_REG] = 0xff8;
     }
@@ -83,7 +84,7 @@ static void do_sp_dma(struct rsp_core* sp, const struct sp_dma* dma)
             dramaddr+=skip;
         }
 
-        sp->regs[SP_MEM_ADDR_REG] = memaddr & 0xfff;
+        sp->regs[SP_MEM_ADDR_REG] = bank | (memaddr & 0xfff);
         sp->regs[SP_DRAM_ADDR_REG] = dramaddr & 0xffffff;
         sp->regs[SP_RD_LEN_REG] = 0xff8;
     }
