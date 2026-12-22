@@ -28,7 +28,7 @@
 #include "osal/preproc.h"
 
 enum { RDRAM_MAX_SIZE = 0x800000 };
-enum { CART_ROM_MAX_SIZE = 0x4000000 };
+#define CART_ROM_MAX_SIZE 0x100000000
 enum { DD_ROM_MAX_SIZE = 0x400000 };
 
 typedef void (*read32fn)(void*,uint32_t,uint32_t*);
@@ -41,12 +41,18 @@ struct mem_handler
     write32fn write32;
 };
 
+struct retroarch_mem_mapping {
+    void* ptr;
+    size_t len;
+    uint64_t flags;
+};
 struct mem_mapping
 {
     uint32_t begin;
     uint32_t end;       /* inclusive */
     int type;
     struct mem_handler handler;
+    struct retroarch_mem_mapping retroarch_mapping;
 };
 
 struct memory
@@ -91,6 +97,8 @@ void apply_mem_mapping(struct memory* mem, const struct mem_mapping* mapping);
 
 void* init_mem_base(void);
 void release_mem_base(void* mem_base);
+void* init_mem_rom(uint32_t size);
+void release_mem_rom(void);
 uint32_t* mem_base_u32(void* mem_base, uint32_t address);
 
 void read_with_bp_checks(void* opaque, uint32_t address, uint32_t* value);

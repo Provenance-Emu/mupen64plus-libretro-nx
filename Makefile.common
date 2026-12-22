@@ -34,10 +34,6 @@ LIBPNG_INCFLAGS  = -I$(LIBPNG_DIR)
 XXHASH_INCFLAGS  = -I$(XXHASH_DIR)
 ZLIB_INCFLAGS    = -I$(ZLIB_DIR)
 
-ifneq (,$(findstring win,$(platform)))
-	INCFLAGS += -I$(ROOT_DIR)/custom/mman-win32
-endif
-
 SOURCES_C = \
 	$(CORE_DIR)/src/asm_defines/asm_defines.c \
 	$(CORE_DIR)/src/api/callbacks.c \
@@ -58,6 +54,7 @@ SOURCES_C = \
 	$(CORE_DIR)/src/device/cart/is_viewer.c \
 	$(CORE_DIR)/src/device/cart/sram.c \
 	$(CORE_DIR)/src/device/controllers/game_controller.c \
+	$(CORE_DIR)/src/device/controllers/vru_controller.c \
 	$(CORE_DIR)/src/device/controllers/paks/biopak.c \
 	$(CORE_DIR)/src/device/controllers/paks/mempak.c \
 	$(CORE_DIR)/src/device/controllers/paks/rumblepak.c \
@@ -76,6 +73,7 @@ SOURCES_C = \
 	$(CORE_DIR)/src/device/r4300/cached_interp.c \
 	$(CORE_DIR)/src/device/r4300/cp0.c \
 	$(CORE_DIR)/src/device/r4300/cp1.c \
+	$(CORE_DIR)/src/device/r4300/cp2.c \
 	$(CORE_DIR)/src/device/r4300/idec.c \
 	$(CORE_DIR)/src/device/r4300/interrupt.c \
 	$(CORE_DIR)/src/device/r4300/pure_interp.c \
@@ -260,7 +258,7 @@ SOURCES_C += $(LIBRETRO_DIR)/libretro.c \
 	$(ROOT_DIR)/custom/mupen64plus-core/api/vidext_libretro.c \
 	$(LIBRETRO_COMM_DIR)/glsm/glsm.c
 
-	
+
 SOURCES_CXX   += \
 	$(VIDEODIR_GLIDEN64)/src/Combiner.cpp                                                         \
     $(VIDEODIR_GLIDEN64)/src/CombinerKey.cpp                                                      \
@@ -293,7 +291,6 @@ SOURCES_CXX   += \
     $(VIDEODIR_GLIDEN64)/src/VI.cpp                                                               \
     $(VIDEODIR_GLIDEN64)/src/ZlutTexture.cpp                                                      \
     $(VIDEODIR_GLIDEN64)/src/common/CommonAPIImpl_common.cpp                                      \
-    $(VIDEODIR_GLIDEN64)/src/NoiseTexture.cpp                                                     \
     $(VIDEODIR_GLIDEN64)/src/DepthBufferRender/ClipPolygon.cpp                                    \
     $(VIDEODIR_GLIDEN64)/src/DepthBufferRender/DepthBufferRender.cpp                              \
     $(VIDEODIR_GLIDEN64)/src/BufferCopy/BlueNoiseTexture.cpp                                    \
@@ -347,6 +344,8 @@ SOURCES_CXX   += \
     $(VIDEODIR_GLIDEN64)/src/uCodes/F3DDKR.cpp                                                    \
     $(VIDEODIR_GLIDEN64)/src/uCodes/F3DEX.cpp                                                     \
     $(VIDEODIR_GLIDEN64)/src/uCodes/F3DEX2.cpp                                                    \
+    $(VIDEODIR_GLIDEN64)/src/uCodes/F3DEX3.cpp                                                    \
+    $(VIDEODIR_GLIDEN64)/src/uCodes/F3DEX095.cpp                                                  \
     $(VIDEODIR_GLIDEN64)/src/uCodes/F3DEX2ACCLAIM.cpp                                             \
     $(VIDEODIR_GLIDEN64)/src/uCodes/F3DEX2CBFD.cpp                                                \
     $(VIDEODIR_GLIDEN64)/src/uCodes/F3DZEX2.cpp                                                   \
@@ -463,7 +462,7 @@ endif
 
 ifneq (,$(findstring win,$(platform)))
 	SOURCES_C += $(RSPDIR_PARALLEL)/win32/mman/sys/mman.c
-	CFLAGS += -I$(RSPDIR_PARALLEL)/win32/mman
+	INCFLAGS += -I$(RSPDIR_PARALLEL)/win32/mman
 endif
 
 SOURCES_C += $(LIBRETRO_COMM_DIR)/libco/libco.c
@@ -485,12 +484,14 @@ else
 	SOURCES_CXX   += $(VIDEODIR_GLIDEN64)/src/3DMath.cpp
 endif
 
-ifneq ($(platform), ios-arm64)
+ifneq ($(platform), $(filter $(platform), ios-arm64 tvos-arm64))
 	EGL_LIB ?= -lEGL
+else
+	SOURCES_C += $(ROOT_DIR)/custom/ios/compat.c
 endif
 
 ifeq ($(GLES3),1)
-	ifeq ($(platform),ios-arm64)
+	ifeq ($(platform), $(filter $(platform), ios-arm64 tvos-arm64))
 		GLFLAGS += -DHAVE_OPENGLES -DHAVE_OPENGLES3 -DGLES3
 	else
 		GLFLAGS += -DEGL -DHAVE_OPENGLES -DHAVE_OPENGLES3 -DGLES3
@@ -505,7 +506,7 @@ else ifeq ($(GLES),1)
 	GLFLAGS += -DEGL -DHAVE_OPENGLES -DHAVE_OPENGLES2 -DGLES2
 	LDFLAGS += $(EGL_LIB)
 	SOURCES_C += $(LIBRETRO_COMM_DIR)/glsym/glsym_es2.c
-	
+
 	ifeq ($(ANDROID),1)
 		SOURCES_CXX += $(VIDEODIR_GLIDEN64)/src/Graphics/OpenGLContext/GraphicBuffer/GraphicBufferWrapper.cpp \
 		               $(VIDEODIR_GLIDEN64)/src/Graphics/OpenGLContext/GraphicBuffer/PublicApi/android_hardware_buffer_compat.cpp

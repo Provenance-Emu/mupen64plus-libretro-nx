@@ -4,9 +4,9 @@
 ; git-subrepo command. See https://github.com/git-commands/git-subrepo#readme
 ;
 [subrepo]
-	remote = git@github.com:libretro/GLideN64.git
+	remote = ssh://git@github.com/libretro/GLideN64.git
 	branch = develop
-	commit = df57886417aca1684bfc57864eb3ef62b2c4d980
-	parent = c2e17c22a24ed23228df7c48308a12c97bf50ce9
+	commit = 1cb3abf82e48667306635bc8b804e6b825d16e27
+	parent = 03fa754bff3b4a7a15681b20f674ba53102fed0f
 	method = rebase
-	cmdver = 0.4.0
+	cmdver = 0.4.9

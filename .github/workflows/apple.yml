@@ -1,0 +1,65 @@
+name: Apple libretro builds
+
+on:
+  pull_request:
+    branches: [Provenance]
+  push:
+    branches: [Provenance]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: iOS and tvOS device cores
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check audio DMA ranges
+        run: |
+          clang -Wall -Wextra -Werror -fsanitize=address,undefined tests/ai_dma_range.c -o "$RUNNER_TEMP/ai-dma-test"
+          "$RUNNER_TEMP/ai-dma-test"
+      - name: Compile and validate both device dylibs
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          mkdir -p "$RUNNER_TEMP/device-artifacts"
+
+          # Isolate platform-specific objects while sharing the same runner and SDK toolchain.
+          git worktree add --detach "$RUNNER_TEMP/tvos-core" HEAD
+          for platform in ios tvos; do
+            source_dir="$GITHUB_WORKSPACE"
+            expected_platform=IOS
+            if [ "$platform" = tvos ]; then
+              source_dir="$RUNNER_TEMP/tvos-core"
+              expected_platform=TVOS
+            fi
+
+            build_log="$RUNNER_TEMP/build-$platform.log"
+            make -C "$source_dir" -j "$(sysctl -n hw.logicalcpu)" platform="$platform-arm64" > "$build_log" 2>&1 || {
+              tail -n 150 "$build_log"
+              exit 1
+            }
+
+            dylib="mupen64plus_next_libretro_$platform.dylib"
+            binary="$source_dir/$dylib"
+            xcrun lipo "$binary" -verify_arch arm64
+            xcrun vtool -show-build "$binary" > "$RUNNER_TEMP/platform-$platform.txt"
+            grep -Eq "platform[[:space:]]+${expected_platform}$" "$RUNNER_TEMP/platform-$platform.txt"
+            nm -gUj "$binary" > "$RUNNER_TEMP/symbols-$platform.txt"
+            test "$(grep -c '^_retro_' "$RUNNER_TEMP/symbols-$platform.txt")" -eq 25
+            zip -q -X -j "$RUNNER_TEMP/device-artifacts/$dylib.zip" "$binary"
+            shasum -a 256 "$RUNNER_TEMP/device-artifacts/$dylib.zip" "$binary"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mupen64plus-next-apple-devices
+          path: ${{ runner.temp }}/device-artifacts/*.dylib.zip
+          if-no-files-found: error
