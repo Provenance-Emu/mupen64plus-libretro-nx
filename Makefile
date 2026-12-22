@@ -176,6 +176,16 @@ else ifneq (,$(findstring rpi,$(platform)))
          CPUFLAGS += -march=armv8-a+crc -mtune=cortex-a72
          ARM_CPUFLAGS = -mfpu=neon-fp-armv8
       endif
+   else ifneq (,$(findstring rpi5,$(platform)))
+      ifneq (,$(findstring rpi5_64,$(platform)))
+         CPUFLAGS += -mcpu=cortex-a76 -mtune=cortex-a76
+      else
+         CPUFLAGS += -march=armv8-a+crc+crypto -mtune=cortex-a76
+         ARM_CPUFLAGS = -mfpu=neon-fp-armv8
+      endif
+      HAVE_PARALLEL_RSP = 1
+      HAVE_THR_AL = 1
+      LLE = 1
    else ifneq (,$(findstring rpi,$(platform)))
       CPUFLAGS += -mcpu=arm1176jzf-s
       ARM_CPUFLAGS = -mfpu=vfp
@@ -397,14 +407,15 @@ else ifneq (,$(findstring osx,$(platform)))
 
    PLATCFLAGS += -D__MACOSX__ -DOSX -DOS_MAC_OS_X -DHAVE_UNISTD_H=1 -DHAVE_POSIX_MEMALIGN -DNO_ASM -DGL_SILENCE_DEPRECATION=1
    GL_LIB := -framework OpenGL
+   LDFLAGS += -framework AudioToolbox
 
    # Target Dynarec
-   ifeq ($(ARCH), $(filter $(ARCH), ppc))
-      WITH_DYNAREC =
-   endif
+   WITH_DYNAREC =
 
    HAVE_PARALLEL_RSP = 1
    HAVE_PARALLEL_RDP = 1
+   HAVE_THR_AL = 1
+   LLE = 1
 
    COREFLAGS += -DOS_LINUX
    ASFLAGS = -f elf -d ELF_TYPE
@@ -426,43 +437,21 @@ else ifneq (,$(findstring ios,$(platform)))
    DEFINES += -DIOS
    GLES = 1
 	ifeq ($(platform),ios-arm64)
-		# WITH_DYNAREC = aarch64
-		GLES = 1
-		GLES3 = 1
-		FORCE_GLES3 = 1
-		EGL := 0
-		HAVE_NEON=1
+		HAVE_PARALLEL_RSP = 1
 		HAVE_PARALLEL_RDP = 1
-#		HAVE_PARALLEL_RSP = 1
 		HAVE_THR_AL = 1
 		LLE = 1
-		NO_ASM = 1
-
-		#__aarch64__
-
-		PLATCFLAGS += -Ofast
-		PLATCFLAGS += -ffast-math -funsafe-math-optimizations
-		PLATCFLAGS += -DHAVE_POSIX_MEMALIGN
-		PLATCFLAGS += -DNO_ASM
-		PLATCFLAGS += -DIOS -DOS_IOS
-#		PLATCFLAGS += -mfloat-abi=softfp -marm -mfpu=neon
-
-		COREFLAGS += -Ofast
-		COREFLAGS += -ffast-math -funsafe-math-optimizations
-		COREFLAGS += -DNO_ASM
-#		COREFLAGS += -mfloat-abi=softfp -marm -mfpu=neon
-
-		CPUFLAGS += -Ofast
-		CPUFLAGS += -ffast-math -funsafe-math-optimizations
-		CPUFLAGS += -DNO_ASM
-#		CPUFLAGS += -DARM_ASM -DARM
-#		CPUFLAGS += -mfloat-abi=softfp -marm -mfpu=neon
-
-		CC_AS = perl ./custom/tools/gas-preprocessor.pl $(CC)
-		CC_AS      += -miphoneos-version-min=8.0
-		CC         += -miphoneos-version-min=8.0
-		CXX        += -miphoneos-version-min=8.0
-		PLATCFLAGS += -miphoneos-version-min=8.0 -Wno-error=implicit-function-declaration
+		WITH_DYNAREC=
+		GLES=1
+		GLES3=1
+		FORCE_GLES3=1
+		EGL := 0
+		PLATCFLAGS += -DHAVE_POSIX_MEMALIGN -DIOS -DOS_IOS
+		PLATCFLAGS += -Ofast -ffast-math -funsafe-math-optimizations -DNO_ASM
+		COREFLAGS  += -Ofast -ffast-math -funsafe-math-optimizations -DNO_ASM
+		CPUFLAGS   += -Ofast -ffast-math -funsafe-math-optimizations -DNO_ASM
+		HAVE_NEON=1
+		PLATCFLAGS += -miphoneos-version-min=17.0 -Wno-error=implicit-function-declaration
 
 		CC = clang -arch arm64 -isysroot $(IOSSDK)
 		CXX = clang++ -arch arm64 -isysroot $(IOSSDK)
@@ -484,6 +473,38 @@ else ifneq (,$(findstring ios,$(platform)))
 	endif
    LDFLAGS += -dynamiclib
    GL_LIB := -framework OpenGLES
+   LDFLAGS += -framework AudioToolbox
+# tvOS
+else ifneq (,$(findstring tvos,$(platform)))
+   ifeq ($(TVOSSDK),)
+      TVOSSDK := $(shell xcodebuild -version -sdk appletvos Path)
+   endif
+
+   TARGET := $(TARGET_NAME)_libretro_tvos.dylib
+   DEFINES += -DIOS -DTVOS
+   GLES = 1
+
+   WITH_DYNAREC=
+   GLES=1
+   GLES3=1
+   FORCE_GLES3=1
+   EGL := 0
+   HAVE_PARALLEL_RSP = 1
+   HAVE_PARALLEL_RDP = 1
+   HAVE_THR_AL = 1
+   LLE = 1
+   PLATCFLAGS += -DHAVE_POSIX_MEMALIGN -DIOS -DOS_IOS
+   PLATCFLAGS += -Ofast -ffast-math -funsafe-math-optimizations -DNO_ASM
+   COREFLAGS  += -Ofast -ffast-math -funsafe-math-optimizations -DNO_ASM
+   CPUFLAGS   += -Ofast -ffast-math -funsafe-math-optimizations -DNO_ASM
+   HAVE_NEON=1
+   PLATCFLAGS += -mappletvos-version-min=17.0 -Wno-error=implicit-function-declaration
+   CC = clang -arch arm64 -isysroot $(TVOSSDK)
+   CXX = clang++ -arch arm64 -isysroot $(TVOSSDK)
+
+   LDFLAGS += -dynamiclib
+   GL_LIB := -framework OpenGLES
+   LDFLAGS += -framework AudioToolbox
 # Android
 else ifneq (,$(findstring android,$(platform)))
    ANDROID = 1
@@ -579,10 +600,30 @@ else
    CXXFLAGS += -fpermissive
 endif
 
+# webOS
+ifneq (,$(or $(findstring webos,$(CROSS_COMPILE)),$(findstring starfish,$(CROSS_COMPILE))))
+   # gitlab-ci uses GLES3 not FORCE_GLES3
+   ifeq ($(GLES3),1)
+      TARGET := $(TARGET_NAME)_gles3_libretro.so
+   else
+      # default to GLES v2
+      GLES = 1
+   endif
+   CPUFLAGS += -DWEBOS
+   GL_LIB := -lGLESv2
+   ifneq (,$(findstring aarch64,$(CROSS_COMPILE)))
+      WITH_DYNAREC=aarch64
+      HAVE_NEON = 0
+   else
+      WITH_DYNAREC=arm
+      HAVE_NEON = 1
+   endif
+endif
+
 ifeq ($(STATIC_LINKING), 1)
    ifneq (,$(findstring win,$(platform)))
       TARGET := $(TARGET:.dll=.lib)
-   else ifneq ($(platform), $(filter $(platform), osx ios))
+   else ifneq ($(platform), $(filter $(platform), osx ios tvos))
       TARGET := $(TARGET:.dylib=.a)            
    else
       TARGET := $(TARGET:.so=.a)
@@ -592,9 +633,9 @@ endif
 include Makefile.common
 
 ifeq ($(HAVE_NEON), 1)
-   COREFLAGS += -DHAVE_NEON -D__ARM_NEON__ -D__NEON_OPT -ftree-vectorize -funsafe-math-optimizations -fno-finite-math-only
-   ifneq ($(platform), ios-arm64)
-   COREFLAGS += -mvectorize-with-neon-quad -ftree-vectorizer-verbose=2
+   COREFLAGS += -DHAVE_NEON -D__ARM_NEON__ -D__NEON_OPT -ftree-vectorize -funsafe-math-optimizations -fno-finite-math-only -DUSE_SSE2NEON
+   ifeq (,$(filter $(platform),ios-arm64 tvos-arm64))
+      COREFLAGS += -mvectorize-with-neon-quad -ftree-vectorizer-verbose=2
    endif
 endif
 
@@ -669,6 +710,9 @@ $(AWK_DEST_DIR)/asm_defines_nasm.h: $(ASM_DEFINES_OBJ)
 
 %.o: %.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(RSPDIR_PARALLEL)/lightning/lib/lightning.o: $(RSPDIR_PARALLEL)/lightning/lib/lightning.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DHAVE_MMAP=1 -c $< -o $@
 
 %.o: %.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@

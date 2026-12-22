@@ -29,6 +29,10 @@ std::string replaceChars(std::string myString)
 	{
 		myString.replace(pos, 1, "%27");
 	}
+	for (size_t pos = myString.find('&'); pos != std::string::npos; pos = myString.find('&', pos))
+	{
+		myString.replace(pos, 1, "%26");
+	}
 	return myString;
 }
 
@@ -118,8 +122,7 @@ void LoadCustomSettings(bool internal)
 						config.graphics2D.enableNativeResTexrects = atoi(l.value);
 					else if (!strcmp(l.name, "graphics2D\\enableTexCoordBounds"))
 						config.graphics2D.enableTexCoordBounds = atoi(l.value);
-					// Inconsistent
-					else if (!strcmp(l.name, "generalEmulation\\correctTexrectCoords") || !strcmp(l.name, "graphics2D\\correctTexrectCoords"))
+					else if (!strcmp(l.name, "graphics2D\\correctTexrectCoords"))
 						config.graphics2D.correctTexrectCoords = atoi(l.value);
 					else if (!strcmp(l.name, "generalEmulation\\enableLegacyBlending"))
 						config.generalEmulation.enableLegacyBlending = atoi(l.value);
@@ -165,6 +168,7 @@ extern "C" void Config_LoadConfig()
 	
 	config.frameBufferEmulation.copyDepthToRDRAM = EnableCopyDepthToRDRAM;
 	config.frameBufferEmulation.copyToRDRAM = EnableCopyColorToRDRAM;
+	config.frameBufferEmulation.copyFromRDRAM = EnableCopyColorFromRDRAM;
 
 	// TODO: Make this a Core options or maybe only default to bsOnVerticalInterrupt on Android with Thr Renderer
 	config.frameBufferEmulation.bufferSwapMode = Config::bsOnVerticalInterrupt;

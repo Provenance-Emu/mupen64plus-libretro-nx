@@ -15,6 +15,7 @@
 #include "DebugDump.h"
 #include "osal_keys.h"
 #include "DisplayWindow.h"
+#include "TextureFilterHandler.h"
 #include "GLideNHQ/TxFilterExport.h"
 #include <Graphics/Context.h>
 
@@ -132,6 +133,14 @@ static void checkHotkeys()
 		// Turn on texture dump
 		if (osal_is_key_pressed(config.hotkeys.enabledKeys[Config::hkTexDump], 0x0001))
 			textureCache().toggleDumpTex();
+
+		if (osal_is_key_pressed(config.hotkeys.enabledKeys[Config::hkStrongCRC], 0x0001)) {
+			if (config.textureFilter.txStrongCRC == 0)
+				dwnd().getDrawer().showMessage("Enable strong CRC for textures dump\n", Milliseconds(750));
+			else
+				dwnd().getDrawer().showMessage("Disable strong CRC for textures dump\n", Milliseconds(750));
+			config.textureFilter.txStrongCRC = !config.textureFilter.txStrongCRC;
+		}
 	}
 
 	if (osal_is_key_pressed(config.hotkeys.enabledKeys[Config::hkTexCoordBounds], 0x0001)) {
@@ -315,11 +324,23 @@ void VI_UpdateScreen()
 			VI.lastOrigin = *REG.VI_ORIGIN;
 		}
 	} else {
-		if (gDP.changed & CHANGED_COLORBUFFER) {
-			frameBufferList().renderBuffer();
-			gDP.changed &= ~CHANGED_COLORBUFFER;
-			VI.lastOrigin = *REG.VI_ORIGIN;
+		bool bNeedRender = false;
+		switch (config.frameBufferEmulation.bufferSwapMode) {
+		case Config::bsOnVerticalInterrupt:
+			bNeedRender = true;
+			break;
+		case Config::bsOnVIOriginChange:
+			bNeedRender = *REG.VI_ORIGIN != VI.lastOrigin;
+			break;
+		case Config::bsOnColorImageChange:
+			bNeedRender = (gDP.changed & CHANGED_COLORBUFFER) != 0;
+			break;
 		}
+		if (bNeedRender)
+			frameBufferList().renderBuffer();
+
+		gDP.changed &= ~CHANGED_COLORBUFFER;
+		VI.lastOrigin = *REG.VI_ORIGIN;
 	}
 
 	if (VI.lastOrigin == -1) { // Workaround for Mupen64Plus issue with initialization
