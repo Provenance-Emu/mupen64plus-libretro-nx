@@ -288,11 +288,11 @@ void release_mem_base(void* mem_base)
 void* init_mem_rom(uint32_t size)
 {
     if (size > mem_rom_size) {
-        mem_rom = realloc(mem_rom, size);
-        if (mem_rom == NULL)
-            mem_rom_size = 0;
-        else
-            mem_rom_size = size;
+        void* resized = realloc(mem_rom, size);
+        if (resized == NULL)
+            return NULL;
+        mem_rom = resized;
+        mem_rom_size = size;
     }
 
     return mem_rom;

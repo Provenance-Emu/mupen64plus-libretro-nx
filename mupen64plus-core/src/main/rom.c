@@ -145,21 +145,25 @@ m64p_error open_rom(const unsigned char* romimage, unsigned int size)
     int i;
 
     /* check input requirements */
-    if (romimage == NULL || !is_valid_rom(romimage, size))
+    if (romimage == NULL || size < sizeof(ROM_HEADER) ||
+        size > UINT32_MAX - 3 || !is_valid_rom(romimage, size))
     {
         DebugMessage(M64MSG_ERROR, "open_rom(): not a valid ROM image");
         return M64ERR_INPUT_INVALID;
     }
 
-    /* ensure mem_base has enough memory allocated */
-    if (init_mem_rom(size) == NULL)
+    /* The cartridge bus reads in words, including the final partial word. */
+    const uint32_t padded_size = (size + 3) & ~UINT32_C(3);
+    if (init_mem_rom(padded_size) == NULL)
         return M64ERR_NO_MEMORY;
 
     /* Clear Byte-swapped flag, since ROM is now deleted. */
     g_RomWordsLittleEndian = 0;
     /* allocate new buffer for ROM and copy into this buffer */
     g_rom_size = size;
-    swap_copy_rom((uint8_t*)mem_base_u32(g_mem_base, MM_CART_ROM), romimage, size, &imagetype);
+    uint8_t* rom = (uint8_t*)mem_base_u32(g_mem_base, MM_CART_ROM);
+    swap_copy_rom(rom, romimage, size, &imagetype);
+    memset(rom + size, 0, padded_size - size);
     /* ROM is now in N64 native (big endian) byte order */
 
     memcpy(&ROM_HEADER, (uint8_t*)mem_base_u32(g_mem_base, MM_CART_ROM), sizeof(m64p_rom_header));
