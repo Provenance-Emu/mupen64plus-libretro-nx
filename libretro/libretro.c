@@ -494,6 +494,13 @@ static void* EmuThreadFunction(void* param)
     return NULL;
 }
 
+static void emu_main_coroutine(void)
+{
+    EmuThreadFunction(NULL);
+    for (;;)
+        co_switch(retro_thread);
+}
+
 static void reinit_gfx_plugin(void)
 {
 #ifdef HAVE_PARALLEL_RDP
@@ -731,7 +738,6 @@ void retro_deinit(void)
         retro_unload_game();
 
     CoreShutdown();
-    deinit_audio_libretro();
 
     if (perf_cb.perf_log)
         perf_cb.perf_log();
@@ -1936,15 +1942,6 @@ bool retro_load_game(const struct retro_game_info *game)
 
     update_variables(true);
 
-    if(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer)
-    {
-       initializing = true;
-       retro_thread = co_active();
-       game_thread = co_create(65536 * sizeof(void*) * 16, gln64_thr_gl_invoke_command_loop);
-    }
-
-    init_audio_libretro(audio_buffer_size);
-
     params.context_reset         = context_reset;
     params.context_destroy       = context_destroy;
     params.environ_cb            = environ_cb;
@@ -1973,17 +1970,20 @@ bool retro_load_game(const struct retro_game_info *game)
     if (!emu_step_load_data())
         return false;
 
-    if (!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
+    initializing = true;
+    retro_thread = co_active();
+    void (*entrypoint)(void) = emu_main_coroutine;
+    if (current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer)
+        entrypoint = gln64_thr_gl_invoke_command_loop;
+
+    game_thread = co_create(65536 * sizeof(void*) * 16, entrypoint);
+    if (!game_thread)
     {
-        initializing = true;
-        retro_thread = co_active();
-        game_thread = co_create(65536 * sizeof(void*) * 16, (void (*)(void))EmuThreadFunction);
-        if (!game_thread)
-        {
-            CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
-            return false;
-        }
+        CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
+        return false;
     }
+
+    init_audio_libretro(audio_buffer_size);
 
     if(current_rdp_type == RDP_PLUGIN_GLIDEN64 || current_rdp_type == RDP_PLUGIN_PARALLEL)
     {
@@ -2042,6 +2042,7 @@ void retro_unload_game(void)
     CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
     co_delete(game_thread);
     game_thread = NULL;
+    deinit_audio_libretro();
     load_game_successful = false;
 
     cleanup_global_paths();
