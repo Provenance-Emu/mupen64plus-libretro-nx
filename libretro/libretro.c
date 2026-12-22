@@ -720,14 +720,6 @@ void retro_init(void)
 
     environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &colorMode);
     environ_cb(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble);
-    if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
-    {
-        initializing = true;
-
-        retro_thread = co_active();
-        game_thread = co_create(65536 * sizeof(void*) * 16, (void (*)(void))EmuThreadFunction);
-    }
-
     m64p_error ret = CoreStartup(FRONTEND_API_VERSION, ".", ".", NULL, n64DebugCallback, 0, n64StateCallback);
     if(ret && log_cb)
         log_cb(RETRO_LOG_ERROR, CORE_NAME ": failed to initialize core (err=%i)\n", ret);
@@ -735,16 +727,8 @@ void retro_init(void)
 
 void retro_deinit(void)
 {
-    // Prevent yield to game_thread on unsuccessful context request
-    if(load_game_successful)
-    {
-       if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
-       {
-           CoreDoCommand(M64CMD_STOP, 0, NULL);
-           co_switch(game_thread); /* Let the core thread finish */
-           CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
-       }
-    }
+    if (load_game_successful)
+        retro_unload_game();
 
     CoreShutdown();
     deinit_audio_libretro();
@@ -1989,6 +1973,18 @@ bool retro_load_game(const struct retro_game_info *game)
     if (!emu_step_load_data())
         return false;
 
+    if (!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
+    {
+        initializing = true;
+        retro_thread = co_active();
+        game_thread = co_create(65536 * sizeof(void*) * 16, (void (*)(void))EmuThreadFunction);
+        if (!game_thread)
+        {
+            CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
+            return false;
+        }
+    }
+
     if(current_rdp_type == RDP_PLUGIN_GLIDEN64 || current_rdp_type == RDP_PLUGIN_PARALLEL)
     {
        first_context_reset = true;
@@ -2009,29 +2005,44 @@ bool retro_load_game(const struct retro_game_info *game)
 
 void retro_unload_game(void)
 {
-    if(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer)
+    if (!load_game_successful)
+        return;
+
+    if (current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer)
     {
-       environ_clear_thread_waits_cb(1, NULL);
+        if (!initializing)
+        {
+            if (environ_clear_thread_waits_cb)
+                environ_clear_thread_waits_cb(1, NULL);
+
+            CoreDoCommand(M64CMD_STOP, 0, NULL);
+
+            glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
+            while (!threaded_gl_safe_shutdown)
+                co_switch(game_thread);
+            glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
+
+            pthread_join(emuThread, NULL);
+
+            if (environ_clear_thread_waits_cb)
+                environ_clear_thread_waits_cb(0, NULL);
+        }
+    }
+    else if (g_EmulatorRunning)
+    {
+        CoreDoCommand(M64CMD_STOP, 0, NULL);
+        if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+            glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
+        while (g_EmulatorRunning)
+            co_switch(game_thread);
+        if (current_rdp_type == RDP_PLUGIN_GLIDEN64)
+            glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
     }
 
-    if(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer)
-    {
-       CoreDoCommand(M64CMD_STOP, 0, NULL);
-
-       // Run one more frame to unlock it
-       glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
-       while(!threaded_gl_safe_shutdown)
-       {
-          co_switch(game_thread);
-       }
-       glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
-    
-       pthread_join(emuThread, NULL);
-
-       environ_clear_thread_waits_cb(0, NULL);
-
-       CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
-    }
+    CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
+    co_delete(game_thread);
+    game_thread = NULL;
+    load_game_successful = false;
 
     cleanup_global_paths();
     
