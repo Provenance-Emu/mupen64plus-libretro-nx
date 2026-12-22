@@ -84,96 +84,86 @@ static void get_pi_dma_handler(struct cart* cart, struct dd_controller* dd, uint
 #undef RW
 }
 
-void setup_retroarch_memory_map(const struct mem_mapping mappings[], size_t mappings_count, struct device* dev) {
-    // We allocate space for the number of mappings passed as arguments, and two additional slots since we map RDRAM and PIF as two separate mappings each.
-    // There will be a few unused slots at the end of the array, but they will just get ignored by Retroarch
-    struct retro_memory_descriptor descs[mappings_count + 2];
+/* A zero selector requires an aligned power-of-two span. Partition irregular
+ * regions so the frontend cannot mirror a register or ROM into a neighboring span. */
+static struct retro_memory_descriptor* append_memory_region(
+    struct retro_memory_descriptor* next, void* data, size_t offset,
+    size_t start, size_t len, uint64_t flags)
+{
+    for (; len != 0; ++next) {
+        size_t span = 1;
+        while (span <= len / 2 && (start & (span * 2 - 1)) == 0)
+            span *= 2;
 
-    struct retro_memory_map retromap;
+        *next = (struct retro_memory_descriptor){
+            .flags = flags,
+            .ptr = data,
+            .offset = offset,
+            .start = start,
+            .len = span
+        };
 
-    memset(descs, 0, sizeof(descs));
+        start += span;
+        offset += span;
+        len -= span;
+    }
+    return next;
+}
 
-    int mapped_regions_count = 0;
+void setup_retroarch_memory_map(const struct mem_mapping mappings[], size_t mappings_count, struct device* dev)
+{
+    /* At most two aligned spans of each size cover any 32-bit range. The
+     * extra regions are cached RDRAM and the read-only part of PIF memory. */
+    struct retro_memory_descriptor descs[(mappings_count + 2) * 64];
+    struct retro_memory_descriptor* next = descs;
 
-    for (int i = 0; i < mappings_count; i++) {
+    for (size_t i = 0; i < mappings_count; ++i) {
         const struct mem_mapping mapping = mappings[i];
+        size_t start = R4300_KSEG1 | mapping.begin;
+        size_t len = mapping.retroarch_mapping.len;
+        uint64_t flags = mapping.retroarch_mapping.flags;
+        void* data = mapping.retroarch_mapping.ptr;
+        size_t offset = 0;
 
-        if (mapping.type == M64P_MEM_RDRAM) {
-            // RDRAM is accessible cached, map to KSEG0 as well as KSEG1
-            // RDRAM sets its pointer after the mappings struct is created, so we need to get it from the dev struct
-            descs[mapped_regions_count].ptr = dev->rdram.dram;
-            descs[mapped_regions_count].start = R4300_KSEG0 | mapping.begin;
-            descs[mapped_regions_count].len = mapping.retroarch_mapping.len;
-            descs[mapped_regions_count].flags = mapping.retroarch_mapping.flags;
-            mapped_regions_count++;
+        switch (mapping.type) {
+        case M64P_MEM_RDRAM:
+            data = dev->rdram.dram;
+            next = append_memory_region(next, data, 0, R4300_KSEG0 | mapping.begin, len, flags);
+            break;
+        case M64P_MEM_RSPMEM:
+            data = dev->sp.mem;
+            break;
+        case M64P_MEM_ROM:
+            data = dev->cart.cart_rom.rom;
+            break;
+        case M64P_MEM_DDREG:
+            data = dev->dd.regs;
+            start = R4300_KSEG1 | MM_DD_REGS;
+            break;
+        case M64P_MEM_DDROM:
+            data = (void*)dev->dd.rom;
+            break;
+        case M64P_MEM_PIF:
+            data = dev->pif.base;
+            next = append_memory_region(next, data, 0, start, PIF_ROM_SIZE, RETRO_MEMDESC_CONST);
+            offset = PIF_ROM_SIZE;
+            start += offset;
+            len = PIF_RAM_SIZE;
+            flags = 0;
+            break;
+        default:
+            /* Cartridge saves remain accessible through RETRO_MEMORY_SAVE_RAM. */
+            break;
+        }
 
-            descs[mapped_regions_count].ptr = dev->rdram.dram;
-            descs[mapped_regions_count].start = R4300_KSEG1 | mapping.begin;
-            descs[mapped_regions_count].len = mapping.retroarch_mapping.len;
-            descs[mapped_regions_count].flags = mapping.retroarch_mapping.flags;
-            mapped_regions_count++;
-        }
-        else if (mapping.type == M64P_MEM_RSPMEM) {
-            // RSPMEM sets its pointer after the mappings struct is created, so we need to get it from the dev struct
-            descs[mapped_regions_count].ptr = dev->sp.mem;
-            descs[mapped_regions_count].start = R4300_KSEG1 | mapping.begin;
-            descs[mapped_regions_count].len = mapping.retroarch_mapping.len;
-            descs[mapped_regions_count].flags = mapping.retroarch_mapping.flags;
-            mapped_regions_count++;
-        }
-        /* Cartridge save data remains available through RETRO_MEMORY_SAVE_RAM.
-         * Its controller-selected bus window cannot be mapped to a single buffer. */
-        else if (mapping.type == M64P_MEM_ROM && mapping.retroarch_mapping.len != 0) {
-            // Cart rom sets its pointer after the mappings struct is created, so we need to get it from the dev struct
-            descs[mapped_regions_count].ptr = dev->cart.cart_rom.rom;
-            descs[mapped_regions_count].start = R4300_KSEG1 | mapping.begin;
-            descs[mapped_regions_count].len = mapping.retroarch_mapping.len;
-            descs[mapped_regions_count].flags = mapping.retroarch_mapping.flags;
-            mapped_regions_count++;
-        }
-        else if (mapping.type == M64P_MEM_DDREG) {
-            // DD Regs sets its pointer after the mappings struct is created, so we need to get it from the dev struct
-            descs[mapped_regions_count].ptr = dev->dd.regs;
-            descs[mapped_regions_count].start = R4300_KSEG1 | MM_DD_REGS;
-            descs[mapped_regions_count].len = mapping.retroarch_mapping.len;
-            descs[mapped_regions_count].flags = mapping.retroarch_mapping.flags;
-            mapped_regions_count++;
-        }
-        else if (mapping.type == M64P_MEM_DDROM) {
-            // DD rom sets its pointer after the mappings struct is created, so we need to get it from the dev struct
-            descs[mapped_regions_count].ptr = (void*)dev->dd.rom;
-            descs[mapped_regions_count].start = R4300_KSEG1 | mapping.begin;
-            descs[mapped_regions_count].len = mapping.retroarch_mapping.len;
-            descs[mapped_regions_count].flags = mapping.retroarch_mapping.flags;
-            mapped_regions_count++;
-        }
-        else if (mapping.type == M64P_MEM_PIF) {
-            // Map PIF as two regions to allow making the PIF ROM read only
-            descs[mapped_regions_count].ptr = dev->pif.base;
-            descs[mapped_regions_count].start = R4300_KSEG1 | mapping.begin;
-            descs[mapped_regions_count].len = PIF_ROM_SIZE;
-            descs[mapped_regions_count].flags = RETRO_MEMDESC_CONST;
-            mapped_regions_count++;
-
-            descs[mapped_regions_count].ptr = dev->pif.ram;
-            descs[mapped_regions_count].start = R4300_KSEG1 | mapping.begin + PIF_ROM_SIZE;
-            descs[mapped_regions_count].len = PIF_RAM_SIZE;
-            descs[mapped_regions_count].flags = 0;
-            mapped_regions_count++;
-        }
-        else if (mapping.retroarch_mapping.ptr != NULL) {
-            // Map memory regions that don't need special handling
-            descs[mapped_regions_count].ptr = mapping.retroarch_mapping.ptr;
-            descs[mapped_regions_count].start = R4300_KSEG1 | mapping.begin;
-            descs[mapped_regions_count].len = mapping.retroarch_mapping.len;
-            descs[mapped_regions_count].flags = mapping.retroarch_mapping.flags;
-            mapped_regions_count++;
-        }
+        if (data != NULL)
+            next = append_memory_region(next, data, offset, start, len, flags);
     }
 
-    retromap.descriptors = descs;
-    retromap.num_descriptors = mapped_regions_count;
-
+    struct retro_memory_map retromap = {
+        .descriptors = descs,
+        .num_descriptors = (unsigned)(next - descs)
+    };
     environ_cb(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &retromap);
 }
 
