@@ -105,8 +105,6 @@ void setup_retroarch_memory_map(const struct mem_mapping mappings[], size_t mapp
             descs[mapped_regions_count].start = R4300_KSEG0 | mapping.begin;
             descs[mapped_regions_count].len = mapping.retroarch_mapping.len;
             descs[mapped_regions_count].flags = mapping.retroarch_mapping.flags;
-            descs[mapped_regions_count].select = 0x20000000;
-            descs[mapped_regions_count].disconnect = 0xC0000000;
             mapped_regions_count++;
 
             descs[mapped_regions_count].ptr = dev->rdram.dram;
