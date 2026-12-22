@@ -46,7 +46,7 @@ jobs:
             exit 1
           }
           dylib="mupen64plus_next_libretro_$PLATFORM.dylib"
-          lipo -verify_arch arm64 "$dylib"
+          xcrun lipo "$dylib" -verify_arch arm64
           xcrun vtool -show-build "$dylib" > "$RUNNER_TEMP/platform.txt"
           grep -Eq "platform[[:space:]]+${MACHO_PLATFORM}$" "$RUNNER_TEMP/platform.txt"
           nm -gUj "$dylib" > "$RUNNER_TEMP/symbols.txt"
