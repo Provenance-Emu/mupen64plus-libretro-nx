@@ -134,7 +134,7 @@ void setup_retroarch_memory_map(const struct mem_mapping mappings[], size_t mapp
         else if (mapping.type == M64P_MEM_DDREG) {
             // DD Regs sets its pointer after the mappings struct is created, so we need to get it from the dev struct
             descs[mapped_regions_count].ptr = dev->dd.regs;
-            descs[mapped_regions_count].start = R4300_KSEG1 | mapping.begin;
+            descs[mapped_regions_count].start = R4300_KSEG1 | MM_DD_REGS;
             descs[mapped_regions_count].len = mapping.retroarch_mapping.len;
             descs[mapped_regions_count].flags = mapping.retroarch_mapping.flags;
             mapped_regions_count++;

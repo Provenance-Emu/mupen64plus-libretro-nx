@@ -96,7 +96,7 @@ extern "C"
 #endif
 
 		for (unsigned i = e; i < e + 4; i++)
-			WRITE_MEM_U8(rsp->dmem, addr++, byteFromHalfWords(rsp->cp2.regs[rt].e, i & 0xf));
+			WRITE_MEM_U8(rsp->dmem, addr++ & 0xfff, byteFromHalfWords(rsp->cp2.regs[rt].e, i & 0xf));
 	}
 
 	// Load 64-bit
